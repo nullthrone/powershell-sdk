@@ -106,11 +106,23 @@ development sandboxes).
 
 ## Release
 
-`.github/workflows/release.yml` runs on tags `v<semver>` and on manual dispatch: it reuses the CI workflow,
-checks that the tag matches the manifest version, packages the module, performs the local-repository dry
-run, uploads the `.nupkg`, drafts a GitHub release with the changelog section
-(`tools/Get-ChangelogSection.ps1`), and publishes to the PowerShell Gallery only when the repository variable
-`PSGALLERY_PUBLISH_ENABLED` is `true` and the `psgallery` environment holds `PSGALLERY_API_KEY`.
+Releases come from `main` through release-please (`.github/workflows/release-please.yml`,
+`release-please-config.json`, `.release-please-manifest.json`). It keeps a release pull request open that sets
+the next version in `.release-please-manifest.json`, prepends a `CHANGELOG.md` section generated from the
+Conventional Commits since the last release, and copies the version into `ModuleVersion` and
+`PSData.Prerelease` of `src/ModelContextProtocol.psd1`. While the version is a 0.x preview, every releasable
+change bumps the preview number (`0.1.0-preview1` → `0.1.0-preview2`); a `Release-As: 0.1.0` footer in a
+commit leaves the preview series. The release pull request is opened with `GITHUB_TOKEN`, so CI only counts
+after the owner closes and reopens it. Merging it creates the tag `v<semver>` and a draft GitHub release and
+calls `.github/workflows/release.yml` with the tag; the owner publishes the draft release afterwards. The
+repository setting "Allow GitHub Actions to create and approve pull requests" must be enabled.
+
+`.github/workflows/release.yml` runs when release-please calls it, on tags `v<semver>` pushed by hand, and on
+manual dispatch: it reuses the CI workflow, checks that the tag matches the manifest version, packages the
+module, performs the local-repository dry run, uploads the `.nupkg`, attaches it to the release (a hand-pushed
+tag drafts one with the changelog section from `tools/Get-ChangelogSection.ps1`), and publishes to the
+PowerShell Gallery only when the repository variable `PSGALLERY_PUBLISH_ENABLED` is `true` and the `psgallery`
+environment holds `PSGALLERY_API_KEY`.
 
 ## Restricted environments
 

@@ -1,0 +1,108 @@
+# Releases from main with release-please (Conventional Commits; while the version is a 0.x preview, every
+# releasable change bumps the preview number: 0.1.0-preview1 -> 0.1.0-preview2). release-please keeps a
+# release PR open on main that bumps .release-please-manifest.json and prepends CHANGELOG.md; this workflow
+# copies that version into src/ModelContextProtocol.psd1 on the PR branch. The owner merges the PR to
+# release. That merge's push creates the tag (v<semver>) and a draft GitHub release, then calls release.yml
+# with the tag: CI, packaging, the local-repository dry run, the .nupkg on the draft release and, when
+# PSGALLERY_PUBLISH_ENABLED is 'true', the PowerShell Gallery publish in the 'psgallery' environment. The
+# owner publishes the draft release afterwards. To leave the preview series, put a "Release-As: 0.1.0"
+# footer into a commit on main.
+# A tag or release created with GITHUB_TOKEN triggers no workflows, which is why release.yml is called here
+# instead of reacting to the tag; pushing a v* tag by hand still runs release.yml as before.
+# release-please runs with GITHUB_TOKEN, so the release PR starts no workflows. The CI run this workflow
+# starts on the PR branch is an early signal only: GitHub does not count a workflow_dispatch run for the
+# PR's checks. To release, the owner closes and reopens the release PR (a human event, so ci.yml runs and
+# its checks count), waits for CI to pass and merges it. If release-please updates the PR afterwards, the
+# owner closes and reopens it again. Requires the repository setting "Allow GitHub Actions to create and
+# approve pull requests".
+name: release-please
+on:
+  push:
+    branches: [main]
+permissions: {}
+jobs:
+  release-please:
+    name: release-please
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: ${{ github.workflow }}-release-please
+      cancel-in-progress: false
+    permissions:
+      contents: write # release commits, tags and GitHub releases
+      pull-requests: write # the release PR
+      issues: write # release PR labels ("autorelease: pending" / "tagged"), as release-please-action documents
+      actions: write # start CI on the release PR
+    outputs:
+      release_created: ${{ steps.rp.outputs.release_created }}
+      tag_name: ${{ steps.rp.outputs.tag_name }}
+      version: ${{ steps.rp.outputs.version }}
+    steps:
+      - name: release-please
+        id: rp
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          token: ${{ github.token }}
+          target-branch: main
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+      # release-please cannot write src/ModelContextProtocol.psd1: ModuleVersion holds 0.1.0 and
+      # PSData.Prerelease holds preview1 separately. This step copies the version release-please put into
+      # .release-please-manifest.json on the release PR branch into both fields and pushes the commit to that
+      # branch, so the merged release PR carries a manifest that matches the tag (release.yml checks this).
+      - name: Check out the release PR branch
+        if: steps.rp.outputs.pr != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ fromJSON(steps.rp.outputs.pr).headBranchName }}
+          persist-credentials: true # pushes the manifest commit to the release PR branch
+      - name: Sync the module manifest version on the release PR
+        if: steps.rp.outputs.pr != ''
+        env:
+          BRANCH: ${{ fromJSON(steps.rp.outputs.pr).headBranchName }}
+        run: |
+          set -euo pipefail
+          version="$(jq -r '."."' .release-please-manifest.json)"
+          core="${version%%-*}"
+          pre=""
+          if [[ "$version" == *-* ]]; then pre="${version#*-}"; fi
+          manifest=src/ModelContextProtocol.psd1
+          sed -i -E "s/^([[:space:]]*ModuleVersion[[:space:]]*=[[:space:]]*')[^']*'/\1${core}'/" "$manifest"
+          sed -i -E "s/^([[:space:]]*Prerelease[[:space:]]*=[[:space:]]*')[^']*'/\1${pre}'/" "$manifest"
+          grep -q "ModuleVersion *= *'${core}'" "$manifest" || { echo "::error::ModuleVersion not updated"; exit 1; }
+          grep -q "Prerelease *= *'${pre}'" "$manifest" || { echo "::error::Prerelease not updated"; exit 1; }
+          if git diff --quiet -- "$manifest"; then
+            echo "$manifest already carries $version"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: set the module manifest to $version" -- "$manifest"
+          git push origin "HEAD:refs/heads/$BRANCH"
+      # A PR that GITHUB_TOKEN created or updated triggers no workflows, so start CI on its head
+      # branch as an early signal only. GitHub does not count this workflow_dispatch run for the PR's
+      # checks; those come from the run the owner's close and reopen of the PR starts.
+      - name: Start CI on the release PR
+        if: steps.rp.outputs.pr != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_JSON: ${{ steps.rp.outputs.pr }}
+        run: |
+          branch="$(jq -r '.headBranchName' <<<"$PR_JSON")"
+          if [ -z "$branch" ] || [ "$branch" = "null" ]; then
+            echo "::error::release-please reported a PR without a head branch"
+            exit 1
+          fi
+          gh workflow run ci.yml --ref "$branch"
+
+  release:
+    name: release
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      contents: write # release.yml attaches the .nupkg to the draft release
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
+    secrets: inherit

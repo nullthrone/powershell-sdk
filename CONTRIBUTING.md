@@ -71,8 +71,11 @@ Tests import the built module, never `src/` directly. Set `MCP_MODULE_MANIFEST` 
 - Branch from `main`; keep pull requests focused on one milestone item.
 - Run `./build.ps1 -Task CI` locally before pushing. CI runs the same tasks on ubuntu, windows and macOS with
   pinned PowerShell 7.4, 7.5 and 7.6.
-- Add a changelog entry under `## [Unreleased]` in `CHANGELOG.md` for user-visible changes.
-- Commit messages: imperative subject line; the body explains why.
+- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`,
+  `test:`, `ci:`, `chore:`, `refactor:`; `!` or a `BREAKING CHANGE:` footer for breaking changes) with an
+  imperative description; the body explains why. release-please reads them on `main` to pick the next version
+  and to write the `CHANGELOG.md` section of each release, so describe user-visible changes in the subject of
+  `feat:` and `fix:` commits instead of editing `CHANGELOG.md` by hand.
 
 ## Issue triage and labels
 
