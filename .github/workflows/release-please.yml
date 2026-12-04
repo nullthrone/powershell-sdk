@@ -54,14 +54,21 @@ jobs:
         if: steps.rp.outputs.pr != ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ fromJSON(steps.rp.outputs.pr).headBranchName }}
+          ref: ${{ fromJSON(steps.rp.outputs.pr || '{}').headBranchName }}
           persist-credentials: true # pushes the manifest commit to the release PR branch
       - name: Sync the module manifest version on the release PR
         if: steps.rp.outputs.pr != ''
+        # Step env is evaluated before the step's `if`, so it must not parse the PR JSON: with no release
+        # PR the output is empty and fromJSON('') fails the whole job. jq parses it once the step runs.
         env:
-          BRANCH: ${{ fromJSON(steps.rp.outputs.pr).headBranchName }}
+          PR_JSON: ${{ steps.rp.outputs.pr }}
         run: |
           set -euo pipefail
+          BRANCH="$(jq -r '.headBranchName' <<<"$PR_JSON")"
+          if [ -z "$BRANCH" ] || [ "$BRANCH" = "null" ]; then
+            echo "::error::release-please reported a PR without a head branch"
+            exit 1
+          fi
           version="$(jq -r '."."' .release-please-manifest.json)"
           core="${version%%-*}"
           pre=""
