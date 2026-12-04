@@ -4,6 +4,8 @@ name: Release
 # GitHub release with the .nupkg, and publishes to the PowerShell Gallery only when the repository variable
 # PSGALLERY_PUBLISH_ENABLED is 'true' and the secret PSGALLERY_API_KEY exists in the 'psgallery' environment.
 # Manual dispatch: dry run only.
+# release-please.yml calls this workflow with the tag (workflow_call) after it created the tag and a draft
+# release; the .nupkg is then attached to that draft release.
 
 on:
   push:
@@ -13,6 +15,12 @@ on:
       semver:
         description: Version to build (e.g. 0.1.0-preview1). Defaults to the version in src/ModelContextProtocol.psd1.
         required: false
+        type: string
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag (v<semver>) that release-please created
+        required: true
         type: string
 
 permissions:
@@ -38,6 +46,8 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - name: Install PowerShell 7.4
         uses: ./.github/actions/install-pwsh
         with:
@@ -47,8 +57,8 @@ jobs:
         shell: pwsh
         env:
           INPUT_SEMVER: ${{ inputs.semver }}
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ inputs.tag && 'tag' || github.ref_type }}
+          REF_NAME: ${{ inputs.tag || github.ref_name }}
         run: |
           $manifest = Import-PowerShellDataFile -Path ./src/ModelContextProtocol.psd1
           $manifestSemVer = [string] $manifest.ModuleVersion
@@ -71,17 +81,24 @@ jobs:
           path: output/packages/*.nupkg
           if-no-files-found: error
       - name: Draft GitHub release
-        if: github.ref_type == 'tag'
+        if: inputs.tag || github.ref_type == 'tag'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           SEMVER: ${{ steps.version.outputs.semver }}
-          REF_NAME: ${{ github.ref_name }}
+          REF_NAME: ${{ inputs.tag || github.ref_name }}
         run: |
+          $package = Get-ChildItem -Path ./output/packages -Filter '*.nupkg' | Select-Object -First 1
+          # release-please already created the (draft) release: attach the package to it.
+          gh release view $env:REF_NAME --json tagName 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:REF_NAME $package.FullName --clobber
+            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed with exit code $LASTEXITCODE" }
+            return
+          }
           $notes = ./tools/Get-ChangelogSection.ps1 -Version $env:SEMVER -FallbackToUnreleased
           $notesFile = Join-Path $env:RUNNER_TEMP 'release-notes.md'
           Set-Content -Path $notesFile -Value $notes -Encoding utf8NoBOM
-          $package = Get-ChildItem -Path ./output/packages -Filter '*.nupkg' | Select-Object -First 1
           $prerelease = if ($env:SEMVER -match '-') { '--prerelease' } else { $null }
           gh release create $env:REF_NAME --draft --verify-tag --title $env:REF_NAME --notes-file $notesFile $prerelease $package.FullName
           if ($LASTEXITCODE -ne 0) { throw "gh release create failed with exit code $LASTEXITCODE" }
@@ -89,7 +106,7 @@ jobs:
   publish:
     name: Publish to the PowerShell Gallery
     needs: dry-run
-    if: github.ref_type == 'tag' && vars.PSGALLERY_PUBLISH_ENABLED == 'true'
+    if: (inputs.tag || github.ref_type == 'tag') && vars.PSGALLERY_PUBLISH_ENABLED == 'true'
     runs-on: ubuntu-latest
     environment: psgallery
     env:
@@ -97,6 +114,8 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - name: Install PowerShell 7.4
         uses: ./.github/actions/install-pwsh
         with:
