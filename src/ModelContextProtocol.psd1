@@ -30,7 +30,7 @@
             LicenseUri                 = 'https://github.com/nullthrone/powershell-sdk/blob/main/LICENSE'
             ProjectUri                 = 'https://github.com/nullthrone/powershell-sdk'
             ReleaseNotes               = 'https://github.com/nullthrone/powershell-sdk/blob/main/CHANGELOG.md'
-            Prerelease                 = 'preview1'
+            Prerelease                 = 'preview2'
             RequireLicenseAcceptance   = $false
             ExternalModuleDependencies = @()
         }

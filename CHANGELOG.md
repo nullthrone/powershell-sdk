@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [ROADMAP.md](ROADMAP.md) for the milestone plan and [DEPENDENCY_POLICY.md](DEPENDENCY_POLICY.md) for the
 support, dependency and breaking-change policy.
 
+## [0.1.0-preview2](https://github.com/nullthrone/powershell-sdk/compare/v0.1.0-preview1...v0.1.0-preview2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **ci:** do not parse the release PR JSON in step env ([#11](https://github.com/nullthrone/powershell-sdk/issues/11)) ([2a0b51f](https://github.com/nullthrone/powershell-sdk/commit/2a0b51f7c5c45089f198ac9cc71898716f3ee0e0))
+
 ## [Unreleased]
 
 ### Added
@@ -172,4 +179,3 @@ support, dependency and breaking-change policy.
 - The `Analyze` build task no longer fails or hangs on PSScriptAnalyzer's sporadic rule failures: every path is
   analysed in a fresh process with a timeout, and files on which a rule failed are re-analysed in further fresh
   processes.
-
